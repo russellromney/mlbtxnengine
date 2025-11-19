@@ -1,0 +1,64 @@
+{
+  "projection_systems": [
+    {
+      "system_id": "steamer_2024",
+      "system_name": "Steamer",
+      "projection_year": 2024,
+      "projection_horizon": 1,
+      "vintage_date": "2024-03-01",
+      "source": "fangraphs",
+      "files": {
+        "batting": "steamer_2024_bat.csv",
+        "pitching": "steamer_2024_pit.csv"
+      }
+    },
+    {
+      "system_id": "steamer_2025",
+      "system_name": "Steamer",
+      "projection_year": 2025,
+      "projection_horizon": 1,
+      "vintage_date": "2025-03-01",
+      "source": "fangraphs",
+      "files": {
+        "batting": "steamer_2025_bat.csv",
+        "pitching": "steamer_2025_pit.csv"
+      }
+    },
+    {
+      "system_id": "steamer_2026",
+      "system_name": "Steamer",
+      "projection_year": 2026,
+      "projection_horizon": 1,
+      "vintage_date": "2025-11-01",
+      "source": "fangraphs",
+      "files": {
+        "batting": "steamer_2026_bat.csv",
+        "pitching": "steamer_2026_pit.csv"
+      }
+    },
+    {
+      "system_id": "zips_2024",
+      "system_name": "ZiPS",
+      "projection_year": 2024,
+      "projection_horizon": 1,
+      "vintage_date": "2024-02-01",
+      "source": "fangraphs",
+      "files": {
+        "batting": "zips_2024_bat.csv",
+        "pitching": "zips_2024_pit.csv"
+      }
+    },
+    {
+      "system_id": "zips_2025",
+      "system_name": "ZiPS",
+      "projection_year": 2025,
+      "projection_horizon": 1,
+      "vintage_date": "2025-02-01",
+      "source": "fangraphs",
+      "files": {
+        "batting": "zips_2025_bat.csv",
+        "pitching": "zips_2025_pit.csv"
+      }
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+version: 2
+
+models:
+  - name: core_defensive_competency
+    description: "Defensive competency scores using OAA, DRS, UZR composite metrics"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: position
+        description: "Defensive position"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['C', 'SS', 'CF', '2B', '3B', 'LF', 'RF', '1B', 'DH']
+      - name: defensive_percentile
+        description: "Defensive percentile within position (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 AND <= 100"
+      - name: defensive_tier
+        description: "Defensive tier classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Elite', 'Above Average', 'Average', 'Below Average', 'Poor']
+      - name: defensive_multiplier
+        description: "Multiplier for position value based on defensive competency"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [1.0, 0.85, 0.7, 0.4, 0.15]
+
+  - name: core_positional_flexibility_v4
+    description: "Positional flexibility calculator with defensive competency integration"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+          - unique
+      - name: primary_position
+        description: "Primary defensive position"
+        tests:
+          - not_null
+      - name: total_positions
+        description: "Number of positions played"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 2"  # Only multi-position players
+      - name: flexibility_type
+        description: "Classification of positional flexibility"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Two-Position', 'Multi-Position']
+      - name: context_multiplier
+        description: "Roster construction value multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.5 AND <= 2.0"
+      - name: adjusted_flexibility_premium
+        description: "Final flexibility premium (flexibility_premium × context_multiplier)"
+        tests:
+          - not_null
+
+  - name: core_positional_flexibility_dollars
+    description: "Dollar value of positional flexibility using progressive $/WAR rates"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+          - unique
+      - name: flexibility_war_bonus
+        description: "WAR bonus from flexibility (capped at 15%)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: bonus_pct_of_war
+        description: "Bonus as percentage of base WAR"
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "<= 15.0"  # Should never exceed 15% cap
+      - name: position_flex_bonus_dollars
+        description: "Dollar value of flexibility bonus"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "> 0 AND < 20000000"  # Reasonable bounds
