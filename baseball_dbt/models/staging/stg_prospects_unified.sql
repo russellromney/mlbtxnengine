@@ -4,6 +4,7 @@
 
 WITH mlb_pipeline AS (
     SELECT
+        NULL as player_id,  -- MLB Pipeline doesn't have FanGraphs player_id
         mlbam_id,
         player_name,
         rank as mlb_rank,
@@ -33,6 +34,7 @@ fg_ranked AS (
 
 fangraphs AS (
     SELECT
+        player_id,  -- FanGraphs player_id
         NULL as mlbam_id,  -- FanGraphs uses their own player_id
         player_name,
         top_100_rank as mlb_rank,  -- Top 100 rank if applicable
@@ -58,6 +60,7 @@ combined AS (
 )
 
 SELECT
+    player_id,
     player_name,
     team_code,
     position,

@@ -1,0 +1,185 @@
+version: 2
+
+models:
+  - name: mart_team_competitive_windows
+    description: "Algorithmic competitive window classification for all 30 teams"
+    columns:
+      - name: teamid
+        description: "FanGraphs team ID (1-30)"
+        tests:
+          - not_null
+          - unique
+          - dbt_utils.expression_is_true:
+              expression: ">= 1"
+          - dbt_utils.expression_is_true:
+              expression: "<= 30"
+      - name: team_code
+        description: "Team abbreviation (e.g., SEA, LAD)"
+        tests:
+          - not_null
+          - unique
+      - name: window_status
+        description: "Competitive window classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['win_now', 'competing', 'opening', 'rebuilding']
+      - name: window_confidence
+        description: "Confidence in window classification (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: num_core_players
+        description: "Number of core players (2+ WAR projected)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: avg_core_years_control
+        description: "Average years of control for core players"
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 6.5"
+      - name: total_projected_war
+        description: "Total projected WAR for roster"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: immediate_war_multiplier
+        description: "Multiplier for immediate production value"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.3"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.5"
+      - name: prospect_value_multiplier
+        description: "Multiplier for prospect value"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.3"
+          - dbt_utils.expression_is_true:
+              expression: "<= 2.0"
+      - name: control_value_multiplier
+        description: "Multiplier for years of control value"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.5"
+          - dbt_utils.expression_is_true:
+              expression: "<= 2.0"
+      - name: risk_tolerance
+        description: "Risk tolerance score (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+
+  - name: mart_trade_values_team_context
+    description: "Team-specific player valuations incorporating depth, window, and risk"
+    columns:
+      - name: target_team
+        description: "Team being valued for (3-letter code)"
+        tests:
+          - not_null
+      - name: window_status
+        description: "Target team's competitive window"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['win_now', 'competing', 'opening', 'rebuilding']
+      - name: playerid
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: current_team
+        description: "Player's current team"
+        tests:
+          - not_null
+      - name: depth_multiplier
+        description: "Depth chart fit multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.5"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.5"
+      - name: window_multiplier
+        description: "Competitive window fit multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.3"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.5"
+      - name: risk_multiplier
+        description: "Risk adjustment multiplier (platoon, injury, trajectory)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.3"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.2"
+      - name: combined_multiplier
+        description: "Combined context multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.1"  # Minimum possible (all discounts)
+          - dbt_utils.expression_is_true:
+              expression: "<= 3.0"  # Maximum possible (all premiums)
+      - name: enhanced_universal_value
+        description: "Universal value (same for all teams)"
+        tests:
+          - not_null
+      - name: team_specific_surplus_value
+        description: "Team-specific adjusted value"
+        tests:
+          - not_null
+      - name: team_fit_tier
+        description: "How well player fits this team"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite_fit', 'strong_fit', 'good_fit', 'moderate_fit', 'marginal_fit', 'poor_fit']
+      - name: fit_classification
+        description: "Overall fit classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['strong_match', 'match', 'weak_match', 'mismatch']
+      - name: acquisition_priority
+        description: "Recommended acquisition priority for target team"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['high_priority', 'medium_priority', 'low_priority', 'not_recommended']
+      - name: years_of_control_remaining
+        description: "Years of team control remaining"
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+    tests:
+      # No player should be valued for their own team
+      - dbt_utils.expression_is_true:
+          expression: "target_team != current_team"
+          config:
+            severity: error
+      # Combined multiplier should be product of components (with tolerance)
+      - dbt_utils.expression_is_true:
+          expression: "ABS(combined_multiplier - (depth_multiplier * window_multiplier * risk_multiplier * market_efficiency_multiplier)) < 0.01"
+          config:
+            severity: warn

@@ -1,0 +1,264 @@
+version: 2
+
+models:
+  - name: core_roster_status
+    description: "Contract control and service time analysis for all players"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - playerid
+            - season
+    columns:
+      - name: playerid
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: contract_status
+        description: "Contract status classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['pre_arb', 'arb_eligible', 'fa_eligible']
+      - name: years_of_control_remaining
+        description: "Years of team control remaining (0-6)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 6.5"
+      - name: years_to_free_agency
+        description: "Years until free agent eligible"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: control_value_tier
+        description: "Contract control value classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite_control', 'strong_control', 'neutral_control', 'low_control']
+      - name: dfa_risk
+        description: "Flag for DFA risk (no options, low value)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: control_premium_millions
+        description: "Dollar value of contract control"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+
+  - name: core_contact_quality
+    description: "Contact quality metrics and buy-low/sell-high identification"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - playerid
+            - season
+    columns:
+      - name: playerid
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: contact_quality_score
+        description: "Composite contact quality score (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: contact_quality_tier
+        description: "Contact quality classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite', 'above_average', 'average', 'below_average', 'poor']
+      - name: is_buy_low_candidate
+        description: "Flag for buy-low candidate (good contact, poor results)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: is_sell_high_candidate
+        description: "Flag for sell-high candidate (poor contact, good results)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: is_regression_candidate
+        description: "Flag for regression risk"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: buy_low_upside_war
+        description: "Potential WAR upside if contact quality translates"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: estimated_wrc_plus
+        description: "Expected wRC+ based on contact quality"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 50"  # Reasonable minimum
+          - dbt_utils.expression_is_true:
+              expression: "<= 180"  # Reasonable maximum
+
+  - name: core_player_trajectory
+    description: "Development trajectory, platoon analysis, and injury risk"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - playerid
+            - season
+    columns:
+      - name: playerid
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: age_phase
+        description: "Player age phase"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['development', 'peak', 'maintenance', 'decline']
+      - name: trajectory_class
+        description: "Development trajectory classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['strong_improvement', 'modest_improvement', 'stable', 'modest_decline', 'sharp_decline']
+      - name: development_score
+        description: "Development score (0-100, 50=neutral)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: is_platooned
+        description: "Flag for platooned player"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: platoon_playing_time_factor
+        description: "Playing time adjustment for platoons (0.55 or 1.0)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.5"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.0"
+      - name: injury_severity
+        description: "Current injury severity"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['healthy', 'minor', 'moderate', 'severe', 'unknown']
+      - name: injury_risk_score
+        description: "Injury risk score (0-100, higher=more risk)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: combined_playing_time_factor
+        description: "Combined platoon and injury playing time adjustment"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.3"  # At minimum, severe injury + platoon
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.0"
+      - name: fully_adjusted_war
+        description: "WAR adjusted for platoon and injury (NULL if no projection)"
+      - name: has_elevated_risk
+        description: "Flag for elevated risk (platoon or injury)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+
+  - name: core_option_years_value
+    description: "Roster flexibility value from option years remaining"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - playerid
+            - season
+    columns:
+      - name: playerid
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+      - name: option_years_remaining
+        description: "Option years remaining (0-3)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 3"
+      - name: option_status
+        description: "Option status classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['full_options', 'good_options', 'limited_options', 'no_options']
+      - name: roster_flexibility_score
+        description: "Roster flexibility score (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: flexibility_value_tier
+        description: "Flexibility value tier combining options and player quality"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite_flexibility', 'strong_flexibility', 'moderate_flexibility', 'limited_flexibility']
+      - name: roster_flexibility_premium_millions
+        description: "Dollar value of roster flexibility from options"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 10"  # Reasonable max
+      - name: is_dfa_candidate
+        description: "Flag for DFA candidate (no options, low value, on 40-man)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: is_premium_40man_asset
+        description: "Flag for premium 40-man asset (young, options, valuable)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+    tests:
+      # Relationship test: options exhausted should mean 0 options
+      - dbt_utils.expression_is_true:
+          expression: "NOT (options_exhausted = 1 AND option_years_remaining > 0)"
+          config:
+            severity: error

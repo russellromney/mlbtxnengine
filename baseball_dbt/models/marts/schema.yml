@@ -1,0 +1,169 @@
+version: 2
+
+models:
+  - name: mart_player_valuations_integrated
+    description: |
+      Comprehensive player trade valuations combining baseline surplus value with
+      factor-based adjustments. See docs/valuation_methodology.md for full methodology.
+
+      Formula: Integrated Value = MAX(Baseline, Prospect Value) + Σ(Adjustments)
+
+      Current factors integrated:
+      - Baseline: WAR × market-based $/WAR - Salary
+      - Factor #2: Catcher Defense (framing, blocking, throwing)
+      - Factor #3: Prospect Trade Value (FV-based exponential valuation)
+      - Recent Performance: 2025 actual vs. projection delta (50% weight)
+      - Factor #4: Plate Discipline (BB%/K% composite score)
+      - Factor #5: Durability (games played consistency)
+
+    columns:
+      - name: player_id
+        description: Unique FanGraphs player identifier
+        tests:
+          - not_null
+
+      - name: player_name
+        description: Player full name
+        tests:
+          - not_null
+
+      - name: team
+        description: Current team code (3-letter abbreviation)
+
+      - name: player_type
+        description: Player type (hitter or pitcher)
+
+      - name: war
+        description: Projected 2026 WAR from Steamer projections
+
+      - name: salary_2026
+        description: 2026 salary commitment in dollars
+
+      - name: war_tier
+        description: WAR performance tier (superstar, star, above_avg, solid, replacement)
+
+      - name: dollar_per_war
+        description: Market-based dollar value per WAR (from comparable contracts)
+
+      - name: baseline_surplus_value
+        description: |
+          Baseline surplus value before adjustments
+          Formula: (WAR × market $/WAR) - Salary
+          Note: Can be NULL for prospects without MLB projections (uses prospect_trade_value instead)
+
+      - name: catcher_defense_adjustment
+        description: |
+          Catcher defensive value adjustment (framing, blocking, throwing, GDP)
+          2-year average defensive WAR × $8M
+
+      - name: prospect_trade_value
+        description: |
+          Prospect trade value based on FV, ranking, risk, ETA
+          Exponential curve: 65 FV = $100M, 60 FV = $60M, 55 FV = $30M
+
+      - name: performance_adjustment
+        description: |
+          Adjustment based on 2025 actual vs projected performance delta
+          Formula: (2025 actual WAR - 2026 projected WAR) × 0.5 × $8M
+          50% weight to account for small sample size and regression
+
+      - name: plate_discipline_adjustment
+        description: |
+          Plate discipline value adjustment (component-based valuation)
+
+          Components captured: durability (fewer K%), aging curve resilience,
+          consistency (lower WAR variance), contact adaptability
+
+          Tiered formula by discipline_score percentile:
+          - Elite (70+): $3M + bonuses for ultra-elite = ~$3-3.5M
+          - Above avg (40-70): $1.5M-$2.8M (scaled linearly)
+          - Average (10-40): ~$0 (minimal impact)
+          - Below avg (-30 to 10): ~-$0.5M (durability concerns)
+          - Poor (<-30): ~-$1.5M (aging curve risk)
+
+          Methodology: Quantifies specific value drivers rather than arbitrary scaling
+
+      - name: durability_adjustment
+        description: |
+          Durability value adjustment (component-based valuation)
+
+          Components captured: availability premium (on-field > IL), contract risk reduction
+          (durable = safer long-term investment), playoff reliability (iron man players available
+          September/October), roster flexibility (teams can plan around durable players)
+
+          Tiered formula by durability_score:
+          - Iron man (90+ score): $2-3M premium (140+ games/yr, low variance)
+          - Durable (70-90): $0.5-2M (120+ games/yr, reliable)
+          - Average (50-70): Near $0 (90-120 games/yr, league average)
+          - Injury-prone (30-50): -$0.5M to -$1M (60-90 games/yr, roster uncertainty)
+          - Frequently injured (<30): -$1M to -$2M (<60 games/yr, major roster risk)
+
+          Durability score combines games played rate (70% weight) + consistency (30% weight)
+          over 3-year window (2022-2024)
+
+      - name: integrated_surplus_value
+        description: |
+          Final integrated trade value with all factors applied
+          Uses MAX(baseline, prospect value) + other adjustments
+        tests:
+          - not_null
+
+      - name: catcher_defense_tier
+        description: Defensive quality tier (elite_defense, above_avg_defense, average_defense, below_avg_defense)
+
+      - name: prospect_value_tier
+        description: Prospect value tier (elite_asset, premium_asset, strong_asset, solid_asset, depth_piece)
+
+      - name: prospect_mlb_rank
+        description: MLB prospect ranking (1-100+)
+
+      - name: prospect_fv
+        description: FanGraphs Future Value (20-80 scale, 50 = average MLB regular)
+
+      - name: prospect_eta
+        description: Estimated time of arrival (year expected to reach MLB)
+
+      - name: war_2025_actual
+        description: Actual 2025 WAR performance (hitters only, 100+ PA minimum)
+
+      - name: performance_delta_war
+        description: |
+          Performance delta: 2025 actual - 2026 projected WAR
+          Positive = outperformed, Negative = underperformed
+
+      - name: discipline_tier
+        description: Plate discipline tier (elite_discipline, above_avg_discipline, average_discipline, poor_discipline)
+
+      - name: discipline_score
+        description: |
+          Composite plate discipline score (0-100 scale)
+          Formula: BB_percentile - K_percentile + 50
+          90+ = elite, 70+ = above average, 50+ = average, <50 = below average
+
+      - name: durability_tier
+        description: |
+          Durability tier (iron_man, durable, average_durability, injury_prone, frequently_injured)
+          Based on 3-year average games played and consistency
+
+      - name: durability_score
+        description: |
+          Composite durability score (0-100 scale)
+          Combines games played rate (70% weight) + consistency (30% weight)
+          90+ = iron man, 70+ = durable, 50+ = average, 30+ = injury-prone, <30 = frequently injured
+
+      - name: avg_games_3yr
+        description: |
+          Average games played per season over 3-year window (2022-2024)
+          Used to calculate durability score and tier
+
+      - name: trade_value_tier
+        description: |
+          Overall trade value tier based on integrated surplus value
+          Elite Asset (>$30M), High Value ($15-30M), Positive Value ($5-15M),
+          Slight Positive ($0-5M), Slight Negative (-$10-0M), Negative Asset (<-$10M)
+
+      - name: tradability
+        description: |
+          Tradability assessment based on contract structure
+          Pre-Arb (highest value), Arbitration (high value), Long Control (valuable),
+          Expiring (rental), Bad Contract (negative surplus)

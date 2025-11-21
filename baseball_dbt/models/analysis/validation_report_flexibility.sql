@@ -13,6 +13,7 @@ WITH player_war AS (
 
 defensive_comp AS (
     SELECT
+        player_id,
         player_name,
         position,
         recent_games,
@@ -25,6 +26,7 @@ defensive_comp AS (
 
 flexibility AS (
     SELECT
+        player_id,
         player_name,
         primary_position,
         total_positions,
@@ -38,6 +40,7 @@ flexibility AS (
 
 flex_dollars AS (
     SELECT
+        player_id,
         player_name,
         flexibility_war_bonus,
         position_flex_bonus_dollars,
@@ -47,6 +50,7 @@ flex_dollars AS (
 
 final_values AS (
     SELECT
+        player_id,
         player_name,
         position,
         war,
@@ -89,15 +93,15 @@ SELECT
     FROM (
         SELECT *
         FROM defensive_comp dc
-        WHERE dc.player_name = fv.player_name
+        WHERE dc.player_id = fv.player_id
         ORDER BY recent_games DESC
         LIMIT 2
     )) as defensive_breakdown
 
 FROM final_values fv
-LEFT JOIN player_war pw ON fv.player_name = pw.player_name
-LEFT JOIN flexibility f ON fv.player_name = f.player_name
-LEFT JOIN flex_dollars fd ON fv.player_name = fd.player_name
+LEFT JOIN player_war pw ON fv.player_id = pw.player_id
+LEFT JOIN flexibility f ON fv.player_id = f.player_id
+LEFT JOIN flex_dollars fd ON fv.player_id = fd.player_id
 
 WHERE fd.position_flex_bonus_dollars > 0
 

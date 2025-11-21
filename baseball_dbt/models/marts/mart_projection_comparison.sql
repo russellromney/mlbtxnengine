@@ -4,6 +4,7 @@
 
 WITH steamer_2026 AS (
     SELECT
+        player_id,
         player_name,
         team,
         player_type,
@@ -16,6 +17,7 @@ WITH steamer_2026 AS (
 zips_2025 AS (
     -- ZiPS 2026 not available yet, using 2025 as proxy
     SELECT
+        player_id,
         player_name,
         team,
         player_type,
@@ -26,6 +28,7 @@ zips_2025 AS (
 )
 
 SELECT
+    COALESCE(s.player_id, z.player_id) AS player_id,
     COALESCE(s.player_name, z.player_name) AS player_name,
     COALESCE(s.team, z.team) AS team,
     COALESCE(s.player_type, z.player_type) AS player_type,
@@ -42,8 +45,6 @@ SELECT
     END AS agreement_level
 FROM steamer_2026 s
 FULL OUTER JOIN zips_2025 z
-    ON s.player_name = z.player_name
-    AND s.team = z.team
-    AND s.player_type = z.player_type
+    ON s.player_id = z.player_id
 WHERE COALESCE(s.steamer_war, z.zips_war) > 0
 ORDER BY consensus_war DESC

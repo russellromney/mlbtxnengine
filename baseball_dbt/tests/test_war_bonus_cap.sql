@@ -10,4 +10,4 @@ SELECT
     ' exceeds 15% of ' || CAST(ROUND(projected_war, 2) AS TEXT) ||
     ' WAR (' || CAST(ROUND(bonus_pct_of_war, 1) AS TEXT) || '%)' as failure_reason
 FROM {{ ref('core_positional_flexibility_dollars') }}
-WHERE flexibility_war_bonus > (projected_war * 0.15 + 0.001)  -- Allow tiny rounding
+WHERE flexibility_war_bonus > (projected_war * 0.15 + 0.002)  -- Allow rounding tolerance (values are ROUND(x,3) and ROUND(y,2))

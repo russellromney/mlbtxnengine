@@ -26,8 +26,8 @@ WITH batting AS (
         NULL AS ip,
         NULL AS era,
         NULL AS fip,
-        NULL AS k_9,
-        NULL AS bb_9
+        NULL AS k_per_9,
+        NULL AS bb_per_9
     FROM raw_batting_projections
 ),
 
@@ -55,8 +55,8 @@ pitching AS (
         ip,
         era,
         fip,
-        k_9,
-        bb_9
+        k_per_9,
+        bb_per_9
     FROM raw_pitching_projections
 )
 

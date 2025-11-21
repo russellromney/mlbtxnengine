@@ -16,7 +16,7 @@ WITH player_projections AS (
 
 player_contracts AS (
     SELECT
-        player_id,
+        playerid as player_id,
         player_name,
         team_code,
         salary_2026,
@@ -52,7 +52,6 @@ joined AS (
     FROM player_projections p
     FULL OUTER JOIN player_contracts c
         ON p.player_id = c.player_id
-        OR (p.player_name = c.player_name AND p.team = c.team_code)
 )
 
 SELECT

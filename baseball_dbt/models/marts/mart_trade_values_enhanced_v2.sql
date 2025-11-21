@@ -8,6 +8,7 @@ WITH base_trade_value AS (
 -- Get position flexibility bonuses
 position_flex AS (
     SELECT
+        player_id,
         player_name,
         primary_position,
         total_positions,
@@ -20,6 +21,7 @@ position_flex AS (
 -- Get prospect upside
 prospect_upside AS (
     SELECT
+        player_id,
         player_name,
         best_rank,
         best_fv,
@@ -74,7 +76,7 @@ SELECT
     END as adjusted_trade_value_tier
 FROM base_trade_value tv
 LEFT JOIN position_flex pf
-    ON tv.player_name = pf.player_name
+    ON tv.player_id = pf.player_id
 LEFT JOIN prospect_upside pu
-    ON tv.player_name = pu.player_name
+    ON tv.player_id = pu.player_id
 ORDER BY adjusted_surplus_value DESC NULLS LAST

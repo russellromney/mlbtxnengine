@@ -5,6 +5,7 @@
 WITH historical_prospects AS (
     -- Get prospects ranked 2017-2020 (5-8 years ago, should be in MLB now)
     SELECT
+        player_id,
         player_name,
         team_code,
         position,
@@ -31,19 +32,28 @@ WITH historical_prospects AS (
       AND fv IS NOT NULL
 ),
 
--- Get actual MLB performance (batting + pitching)
+-- Map old prospect IDs to current IDs
+id_mapping AS (
+    SELECT
+        old_player_id,
+        current_player_id
+    FROM {{ ref('stg_player_id_mapping') }}
+),
+
+-- Get actual MLB performance (batting + pitching) using CURRENT player_ids
 current_performance AS (
     SELECT
+        player_id,
         player_name,
         MAX(war) as peak_war,
         AVG(war) as avg_war,
         COUNT(*) as seasons_played
     FROM (
-        SELECT player_name, war FROM raw_historical_batting WHERE season BETWEEN 2020 AND 2025
+        SELECT player_id, player_name, war FROM raw_historical_batting WHERE season BETWEEN 2020 AND 2025
         UNION ALL
-        SELECT player_name, war FROM raw_historical_pitching WHERE season BETWEEN 2020 AND 2025
+        SELECT player_id, player_name, war FROM raw_historical_pitching WHERE season BETWEEN 2020 AND 2025
     )
-    GROUP BY player_name
+    GROUP BY player_id, player_name
 ),
 
 outcomes AS (
@@ -64,8 +74,8 @@ outcomes AS (
         CASE WHEN m.peak_war >= 2 THEN 1 ELSE 0 END as is_mlb_regular,
         CASE WHEN m.peak_war >= 1 THEN 1 ELSE 0 END as is_contributor
     FROM historical_prospects p
-    LEFT JOIN current_performance m
-        ON p.player_name = m.player_name
+    LEFT JOIN id_mapping map ON p.player_id = map.old_player_id
+    LEFT JOIN current_performance m ON map.current_player_id = m.player_id
 ),
 
 -- Rank outcomes within each FV tier for percentile calculations

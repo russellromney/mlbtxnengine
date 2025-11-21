@@ -4,6 +4,7 @@
 
 WITH player_projections AS (
     -- Get projected WAR for all players (batters only for now)
+    -- Using 2026 Steamer projections as the default
     SELECT
         player_id,
         player_name,
@@ -11,6 +12,8 @@ WITH player_projections AS (
     FROM {{ ref('stg_projections') }}
     WHERE war IS NOT NULL
       AND player_type = 'BAT'  -- Only batters have positions
+      AND projection_season = 2026  -- Latest projection year
+      AND system_id = 'steamer'  -- Single projection system
 ),
 
 flexibility_premiums AS (
@@ -39,10 +42,11 @@ war_with_flexibility AS (
         COALESCE(fp.adjusted_flexibility_premium, 0) as flexibility_premium,
 
         -- Calculate WAR bonus (capped at 15% of base WAR)
-        LEAST(
-            pp.projected_war * COALESCE(fp.adjusted_flexibility_premium, 0),
-            pp.projected_war * 0.15  -- 15% cap
-        ) as flexibility_war_bonus
+        CASE
+            WHEN (pp.projected_war * COALESCE(fp.adjusted_flexibility_premium, 0)) <= (pp.projected_war * 0.15)
+            THEN pp.projected_war * COALESCE(fp.adjusted_flexibility_premium, 0)
+            ELSE pp.projected_war * 0.15
+        END as flexibility_war_bonus
 
     FROM player_projections pp
     LEFT JOIN flexibility_premiums fp

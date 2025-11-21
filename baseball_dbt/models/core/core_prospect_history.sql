@@ -3,6 +3,7 @@
 
 WITH prospect_rankings AS (
     SELECT
+        player_id,
         player_name,
         team_code,
         position,
@@ -18,6 +19,7 @@ WITH prospect_rankings AS (
 
 prospect_scores AS (
     SELECT
+        player_id,
         player_name,
         team_code,
         position,
@@ -58,6 +60,7 @@ prospect_scores AS (
 -- Get best ranking for each player across all sources
 player_best_prospect AS (
     SELECT
+        player_id,
         player_name,
         MIN(mlb_rank) as best_rank,
         MAX(fv) as best_fv,
@@ -75,10 +78,11 @@ player_best_prospect AS (
             ELSE 'Deep'
         END as best_prospect_tier
     FROM prospect_scores
-    GROUP BY player_name
+    GROUP BY player_id, player_name
 )
 
 SELECT
+    player_id,
     player_name,
     best_rank,
     best_fv,
