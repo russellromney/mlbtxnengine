@@ -6,15 +6,27 @@ models:
       Comprehensive player trade valuations combining baseline surplus value with
       factor-based adjustments. See docs/valuation_methodology.md for full methodology.
 
-      Formula: Integrated Value = MAX(Baseline, Prospect Value) + Σ(Adjustments)
+      Formula: Integrated Value = [MAX(Baseline, Prospect Value) + Σ(Additive)] × Control × Track Record × Consistency
 
-      Current factors integrated:
+      Current factors integrated (17 total: 11 Tier 1 + 6 Tier 2):
       - Baseline: WAR × market-based $/WAR - Salary
       - Factor #2: Catcher Defense (framing, blocking, throwing)
       - Factor #3: Prospect Trade Value (FV-based exponential valuation)
       - Recent Performance: 2025 actual vs. projection delta (50% weight)
       - Factor #4: Plate Discipline (BB%/K% composite score)
       - Factor #5: Durability (games played consistency)
+      - Factor #6: Market Comps Validation (used in baseline $/WAR)
+      - Factor #7: Rule 5 Eligibility (roster protection pressure)
+      - Factor #8: Pitcher Stuff Trends (K/9 changes, injury signals)
+      - Factor #9: Position Scarcity (supply/demand by position)
+      - Factor #10: Prospect Blocking (DATA ONLY - removed from valuation, team-context factor)
+      - Factor #11: Team Control (multiplicative, 0.70× to 1.40×)
+      - Factor #12: Baserunning Value (Tier 2, additive, -$2M to +$6M)
+      - Factor #13: Performance History / Track Record (Tier 2, multiplicative, 0.80× to 1.10×)
+      - Factor #14: Arm Strength (Tier 2, additive, -$1M to +$5M)
+      - Factor #15: Positional Flexibility (Tier 2, additive, 0 to +$3M)
+      - Factor #16: Defensive Competency (Tier 2, multiplicative on position scarcity, 0.15× to 1.0×)
+      - Factor #17: Contact Quality - Talent vs Results Gap (Tier 2, additive, -$1.5M to +$1.5M)
 
     columns:
       - name: player_id
@@ -50,6 +62,31 @@ models:
           Baseline surplus value before adjustments
           Formula: (WAR × market $/WAR) - Salary
           Note: Can be NULL for prospects without MLB projections (uses prospect_trade_value instead)
+
+      - name: park_factor_adjustment
+        description: |
+          Park factors value adjustment (component-based valuation)
+
+          Components captured: Park-inflated stats penalty (hitter-friendly parks like Coors inflate stats),
+          park-suppressed stats bonus (pitcher-friendly parks like Oracle suppress stats),
+          neutral talent level normalization (comparing players across different park environments)
+
+          Formula: WAR × (park_adjustment - 1.0) × $8M
+          - Hitters: Use basic park factor (overall environment)
+          - Pitchers: Use FIP park factor (pitcher-specific environment)
+
+          Park adjustment multipliers (2-year rolling average):
+          - For 2026 projections: Uses 2024-2025 data
+          - Coors Field (COL): 0.882 (deflate 11.8%) → Rockies hitters penalized ~$2-3M per WAR
+          - Oracle Park (SFG): 1.028 (inflate 2.8%) → Giants hitters boosted ~$0.5-1M per WAR
+          - Neutral parks (100 factor): 1.000 (no adjustment)
+
+          Note: Park factors are calculated for all projection years. The appropriate 2-year window
+          is automatically joined based on the target_season variable.
+
+          Extreme park examples:
+          - 4 WAR Rockies hitter: -$3.7M penalty (inflated stats)
+          - 4 WAR Giants hitter: +$0.9M bonus (suppressed stats)
 
       - name: catcher_defense_adjustment
         description: |
@@ -101,12 +138,335 @@ models:
           Durability score combines games played rate (70% weight) + consistency (30% weight)
           over 3-year window (2022-2024)
 
+      - name: rule5_adjustment
+        description: |
+          Rule 5 draft eligibility value adjustment (component-based valuation)
+
+          Components captured: 40-man roster opportunity cost (must protect or lose),
+          trade urgency premium (seller desperation for borderline prospects),
+          organizational constraints (finite roster space)
+
+          Tiered formula:
+          - Must protect now (high value, 55+ FV): -$2.5M roster crunch cost
+          - Must protect (medium value, 50+ FV): -$1.5M roster crunch
+          - Trade urgency (borderline 45-55 FV): +$1.5M seller desperation premium
+          - Not eligible or unlikely to protect: $0
+
+      - name: pitcher_stuff_adjustment
+        description: |
+          Pitcher stuff trends value adjustment (component-based valuation)
+
+          Components captured: injury risk premium/penalty (sudden drops signal hidden injury),
+          aging curve signals (gradual decline expected, sharp drops = sell urgency),
+          buy-low opportunities (temporary dips with stable peripherals)
+
+          Uses K/9 (strikeouts per 9 innings) as proxy for velocity/stuff quality over 3-year window.
+
+          Tiered formula based on total K/9 change:
+          - Improving (young, +1.0 K/9): +$2-3M upside premium
+          - Stable (-0.5 to +0.5 K/9): $0 (no adjustment)
+          - Gradual decline (-1.5 to -0.5 K/9): -$0.5M to -$1M (expected aging)
+          - Sharp decline (<-2.5 K/9): -$2M to -$4M (injury/collapse risk)
+
+      - name: position_scarcity_adjustment
+        description: |
+          Position scarcity value adjustment (component-based valuation)
+
+          Components captured: market premium for scarce positions (C, SS, CF command premium vs 1B, DH),
+          positional value economics (fewer quality players at position = higher value)
+
+          Based on supply/demand analysis: elite/star players by position, replacement depth.
+          Scarcity score (0-100) maps to value adjustment.
+
+          Tiered formula by scarcity_score:
+          - Premium scarcity (70+, typically C/SS/CF): +$1-2M
+          - Elevated scarcity (50-70): +$0.5-1M
+          - Average scarcity (30-50): -$0.5M to +$0.5M (scaled linearly)
+          - Abundant supply (<30, typically 1B/DH): -$0.5M to -$1M
+
+      - name: prospect_blocking_adjustment
+        description: |
+          Prospect blocking value adjustment (component-based valuation)
+
+          Components captured: playing time scarcity (blocked prospects have uncertain path to ABs),
+          development risk (without consistent playing time, development suffers),
+          trade desperation (teams with logjams discount blocked prospects),
+          certainty premium (top prospects with clear path gain value)
+
+          Evaluates MLB-ready prospects (ETA 2025-2026, 50+ FV) competing for same position.
+
+          Tiered formula:
+          - Severe block (2+ ahead, ETA overlap): -$3-5M (seller desperation)
+          - Moderate block (1 ahead, ETA overlap): -$2-3M (competing for same job)
+          - Mild block (ahead but different windows): -$1-2M (depth chart conflict)
+          - Top prospect at position: +$1-2M (clear path = higher certainty)
+          - No blocking: $0
+
+      - name: baserunning_adjustment
+        description: |
+          TIER 2 Factor #12: Baserunning value adjustment (component-based valuation)
+
+          Components captured: stolen base value (league ~0.18 runs/SB, CS cost ~-0.43 runs),
+          baserunning aggression intelligence (first-to-third, tagging up on fly balls),
+          taking extra bases on hits (good baserunners advance 15-20% more often)
+
+          Formula: Age-adjusted BsR (Baserunning Runs above average) / 10 × $8M/WAR
+          - Blends 70% historical BsR + 30% projected BsR
+          - Age decay: 28+ = 0.90×, 32+ = 0.75× (speed declines with age)
+
+          Tiered formula by age-adjusted BsR:
+          - Elite (8+ BsR): +$4-6M (Elly De La Cruz, Bobby Witt Jr., Corbin Carroll)
+          - Above average (4-8 BsR): +$2-4M (Fernando Tatis Jr., Ronald Acuña Jr.)
+          - Average (-2 to 4 BsR): +$0-2M (league average)
+          - Below average (-6 to -2 BsR): -$0-2M (slow but not costly)
+          - Poor (<-6 BsR): -$2-4M (base cloggers, double play machines)
+
+          Data sources: FanGraphs BsR (historical), Steamer BsR projections
+
+      - name: baserunning_tier
+        description: |
+          Baserunning tier classification based on age-adjusted BsR
+          elite (8+ BsR), above_average (4-8 BsR), average (-2 to 4 BsR),
+          below_average (-6 to -2 BsR), poor (<-6 BsR)
+
+      - name: baserunning_war
+        description: |
+          Baserunning value in WAR units (age-adjusted)
+          Formula: Age-adjusted BsR / 10
+          ~10 runs = 1 WAR, elite baserunners add 0.5-1.0 WAR
+
+      - name: arm_strength_adjustment
+        description: |
+          TIER 2 Factor #14: Arm strength value adjustment (component-based valuation)
+
+          Components captured: outfield assists (prevent extra bases, hold runners),
+          catcher pop time & caught stealing (prevent stolen bases),
+          infield range extension (elite arms make plays others can't)
+
+          Positions evaluated: CF, RF, LF (high value), SS, 2B, 3B (medium value), C (lower value but still matters)
+          Minimum sample: 300 innings over 2022-2024
+
+          Formula: ARM (fielding metric) / 10 × $8M/WAR × position_multiplier × sample_confidence
+          - Position multipliers: CF/RF 1.1×, LF/SS 1.0×, 2B/3B 0.75×, C 0.5×
+          - Sample confidence: 300-500 inn = 0.7×, 500-1000 inn = 0.85×, 1000+ inn = 1.0×
+
+          Tiered formula by ARM percentile within position:
+          - Elite arm (85+ percentile): +$3-5M (Julio Rodriguez, Adolis Garcia)
+          - Above average (60-85): +$1-3M (Teoscar Hernandez)
+          - Average (40-60): $0 (league average)
+          - Below average (15-40): -$0.5-1M
+          - Poor arm (<15): -$1-2M (defensive liability)
+
+          Data sources: FanGraphs fielding stats (ARM column), minimum 300 innings
+
+      - name: arm_tier
+        description: |
+          Arm strength tier classification based on ARM percentile within position
+          elite (85+ percentile), above_average (60-85), average (40-60),
+          below_average (15-40), poor (<15)
+
+      - name: position_arm_relevance
+        description: |
+          How important arm strength is for the player's position
+          high_value (CF, RF, LF, SS) - premium on elite arms
+          medium_value (2B, 3B) - arms matter but less critical
+          lower_value (C) - pop time matters but less arm value overall
+
+      - name: track_record_multiplier
+        description: |
+          TIER 2 Factor #13: Performance history / track record multiplier (multiplicative)
+
+          CRITICAL: This is MULTIPLICATIVE, not additive - scales entire player value based on reliability
+
+          Components captured: sample size reliability (500 PA/150 IP = baseline, 2000+ PA = elite),
+          track record premium (established players command higher returns than rookies),
+          projection certainty (more data = more confidence in valuation)
+
+          Formula: Based on reliability_score (0-100) from seasons + sample size
+          - Hitters: Career PA, 500 PA/season threshold
+          - Pitchers: Career IP, 150 IP/season threshold
+
+          Multiplier tiers:
+          - Elite track record (90+ reliability): 1.10× (Mike Trout, Aaron Judge - 5+ elite seasons)
+          - Established (70-90 reliability): 1.05× (3-4 seasons, proven)
+          - Developing (50-70 reliability): 1.00× (2-3 seasons, baseline)
+          - Limited sample (30-50 reliability): 0.90× (1-2 seasons, higher uncertainty)
+          - Unproven (<30 reliability): 0.80× (rookies, minimal track record)
+
+          Why multiplicative: Track record affects confidence in ALL projections, not just one component.
+          A 5-WAR player with elite track record (1.10×) is worth more across the board than
+          a 5-WAR rookie (0.80×) because teams trust the projection more.
+
+      - name: consistency_multiplier
+        description: |
+          Performance consistency multiplier (part of Factor #13, multiplicative)
+
+          Components captured: WAR volatility (standard deviation of yearly WAR),
+          injury-adjusted consistency (excluding injury-shortened seasons),
+          floor/ceiling range (narrow range = more consistent)
+
+          Formula: Based on WAR standard deviation over career
+          - Very consistent (σ < 0.5 WAR): 1.03× (remarkably stable, rare)
+          - Consistent (σ 0.5-1.0): 1.01× (reliable year-to-year)
+          - Average consistency (σ 1.0-2.0): 1.00× (normal variance)
+          - Inconsistent (σ 2.0-3.0): 0.98× (some volatility concern)
+          - Very volatile (σ > 3.0): 0.95× (boom-bust player, risky)
+
+          Minimum 3 seasons to calculate. Default 1.00× for players without sufficient history.
+
+          Why it matters: Consistent players are safer investments - teams prefer known quantities.
+
+      - name: track_record_tier
+        description: |
+          Track record classification based on reliability score
+          elite_track_record (90+ reliability, 5+ seasons), established (70-90, 3-4 seasons),
+          developing (50-70, 2-3 seasons), limited_sample (30-50, 1-2 seasons),
+          unproven (<30, rookie/minimal MLB time)
+
+      - name: seasons_played
+        description: |
+          Number of seasons with meaningful playing time
+          Hitters: 200+ PA, Pitchers: 50+ IP
+          Used to calculate track record reliability
+
+      - name: reliability_score
+        description: |
+          Sample size reliability score (0-100 scale)
+          Combines seasons played + total sample size (PA or IP)
+          Higher score = more confident in projections, higher track record multiplier
+
+      - name: defensive_tier
+        description: |
+          TIER 2 Factor #16: Defensive competency tier classification
+          Elite, Above Average, Average, Below Average, Poor
+          Based on composite defensive metrics (OAA, DRS, UZR) within position
+
+      - name: defensive_percentile
+        description: |
+          Defensive percentile rank within position (0-100)
+          Measures how player ranks against peers at same position
+          Used to determine defensive_tier classification
+
+      - name: defensive_multiplier
+        description: |
+          TIER 2 Factor #16: Defensive competency multiplier (MULTIPLICATIVE on position scarcity)
+
+          CRITICAL: This multiplies position scarcity adjustment, not added separately.
+          Elite defenders at premium positions get full scarcity value, poor defenders get minimal value.
+
+          Components captured: fielding skill quality (OAA, DRS, UZR),
+          position-specific defensive value (SS/CF defense matters more than 1B),
+          scarcity amplification (elite defenders at scarce positions command premium)
+
+          Formula: Position scarcity adjustment × defensive_multiplier
+          - Elite (1.0×): Full scarcity premium - elite SS gets full SS scarcity value
+          - Above Average (0.85×): Most of scarcity premium - solid defender
+          - Average (0.70×): Baseline scarcity value - league average defense
+          - Below Average (0.4×): Reduced scarcity premium - defensive liability
+          - Poor (0.15×): Minimal scarcity value - severe defensive weakness
+
+          Why multiplicative on scarcity: Defense quality determines how much position scarcity matters.
+          An elite CF defender (1.0×) captures full CF scarcity premium because they provide
+          rare defensive value. A poor CF defender (0.15×) gets minimal CF premium because
+          they don't provide the defensive value that makes CF scarce/valuable.
+
+          Examples:
+          - Elite SS (Dansby Swanson): $5M scarcity × 1.0 = $5M total
+          - Average SS: $5M scarcity × 0.70 = $3.5M total
+          - Poor SS: $5M scarcity × 0.15 = $750K total
+
+      - name: contact_quality_adjustment
+        description: |
+          TIER 2 Factor #17: Contact quality adjustment based on talent vs. results gap (additive)
+
+          Components captured: exit velocity quality (hard-hit ability),
+          barrel rate consistency (optimal contact frequency),
+          performance-expectation gap (BABIP luck, sequencing),
+          buy-low/sell-high identification (market inefficiency opportunities)
+
+          Formula: Based on performance_contact_gap (percentile difference between results and contact quality)
+          - Large negative gap (<-15 percentile): +$1.5M (buy-low candidate - elite contact, poor results)
+          - Medium negative gap (-15 to -10): +$1.0M (underperforming contact quality)
+          - Small negative gap (-10 to -5): +$500K (slight underperformance)
+          - Neutral gap (-5 to +5): $0 (results match contact quality)
+          - Small positive gap (+5 to +10): -$500K (slight overperformance)
+          - Medium positive gap (+10 to +15): -$1.0M (overperforming contact quality)
+          - Large positive gap (>+15 percentile): -$1.5M (sell-high candidate - weak contact, strong results)
+
+          Scale: ±$100K per percentile point difference (capped at ±$1.5M)
+
+          Why additive: Contact quality represents a specific, measurable talent-results mismatch
+          that creates trading opportunities. Unlike defensive skill (which scales position value),
+          contact quality gap is a fixed talent advantage/disadvantage.
+
+          Buy-low examples (negative gap = contact better than results):
+          - Dylan Crews: -35.5 gap → +$1.5M (elite contact, unlucky results, breakout candidate)
+          - Patrick Bailey: -16.6 gap → +$1.5M (strong contact despite poor stats)
+
+          Sell-high examples (positive gap = results better than contact):
+          - Geraldo Perdomo: +74.5 gap → -$1.5M (poor contact, unsustainably good results)
+          - Player overperforming BABIP: Regression risk, defensive premium
+
+      - name: contact_quality_tier
+        description: |
+          Contact quality tier based on composite contact metrics
+          elite (75+ percentile), above_average (60-75), average (40-60),
+          below_average (25-40), poor (<25 percentile)
+
+      - name: performance_contact_gap
+        description: |
+          Performance vs. contact quality gap (percentile points)
+          Negative gap = underperforming contact quality (buy-low opportunity)
+          Positive gap = overperforming contact quality (sell-high candidate)
+          Formula: wRC+ percentile - contact quality percentile
+
+      - name: is_buy_low_candidate
+        description: |
+          Flag (0/1) for buy-low candidates
+          Elite contact quality (EV 90+, barrel 10%+) with poor results (wRC+ <100), under age 30
+          These players have strong underlying metrics suggesting positive regression
+
+      - name: is_sell_high_candidate
+        description: |
+          Flag (0/1) for sell-high candidates
+          Weak contact quality (EV <88, barrel <8%) with strong results (wRC+ >115)
+          These players may be due for negative regression as luck normalizes
+
       - name: integrated_surplus_value
         description: |
           Final integrated trade value with all factors applied
           Uses MAX(baseline, prospect value) + other adjustments
         tests:
           - not_null
+
+      - name: park_tier
+        description: |
+          Park environment tier for overall hitting environment
+          extreme_hitters_park (105+), hitters_park (102-105), neutral_park (98-102),
+          pitchers_park (95-98), extreme_pitchers_park (<95)
+
+      - name: park_type
+        description: |
+          Park type based on HR factor
+          power_park (105+ HR factor), contact_park (<95 HR factor), balanced_park (95-105)
+
+      - name: park_basic_factor
+        description: Basic park factor (100 = neutral, >100 = hitter-friendly, <100 = pitcher-friendly)
+
+      - name: park_hr_factor
+        description: Home run park factor (100 = neutral, >100 = favors HRs, <100 = suppresses HRs)
+
+      - name: park_fip_factor
+        description: FIP park factor for pitchers (100 = neutral)
+
+      - name: hitter_park_adjustment
+        description: Park adjustment multiplier for hitters (e.g., 0.882 for Coors = deflate by 11.8%)
+
+      - name: pitcher_park_adjustment
+        description: Park adjustment multiplier for pitchers (e.g., 1.028 for Oracle = inflate by 2.8%)
+
+      - name: is_extreme_park
+        description: Flag for extreme parks (basic factor >= 105 or <= 95)
 
       - name: catcher_defense_tier
         description: Defensive quality tier (elite_defense, above_avg_defense, average_defense, below_avg_defense)
@@ -156,14 +516,153 @@ models:
           Average games played per season over 3-year window (2022-2024)
           Used to calculate durability score and tier
 
+      - name: is_rule5_eligible
+        description: Rule 5 draft eligible flag (1 = eligible now, 0 = not eligible)
+
+      - name: rule5_pressure_tier
+        description: |
+          Rule 5 pressure tier based on eligibility and prospect value
+          must_protect_now, eligible_borderline, eligible_unlikely_protect, protect_next_year, no_immediate_pressure
+
+      - name: rule5_trade_urgency
+        description: Trade urgency flag for blocked prospects eligible for Rule 5 (borderline 45-55 FV)
+
+      - name: current_k9
+        description: Current K/9 (strikeouts per 9 innings) for pitchers
+
+      - name: total_k9_change_3yr
+        description: Total K/9 change over 3-year window (2022-2024)
+
+      - name: stuff_trend
+        description: |
+          Stuff trend classification based on K/9 changes
+          improving_stuff, stable_stuff, gradual_decline, concerning_decline, sharp_decline
+
+      - name: decline_risk
+        description: |
+          Pitcher decline risk tier based on K/9 trends
+          high_risk (sudden 15%+ drop), elevated_risk, aging_risk, low_risk
+
+      - name: trade_signal
+        description: |
+          Trade signal for pitchers based on stuff trends
+          strong_buy, buy, hold, sell, strong_sell
+
+      - name: primary_position
+        description: |
+          Player's primary position determined from fielding stats (most innings played)
+          or prospect position for minor leaguers
+
+      - name: scarcity_score
+        description: |
+          Position scarcity score (0-100 scale)
+          Higher score = scarcer position = higher premium
+          Based on supply of elite/star players at each position
+
+      - name: scarcity_tier
+        description: |
+          Position scarcity tier
+          premium_scarcity (70+), elevated_scarcity (50-70), average_scarcity (30-50), abundant_supply (<30)
+
+      - name: scarcity_multiplier
+        description: |
+          Scarcity multiplier for positional value adjustments
+          Maps from 0.8× (abundant) to 1.3× (premium scarcity)
+
+      - name: blocking_tier
+        description: |
+          Prospect blocking severity tier
+          severe_block (2+ ahead, ETA overlap), moderate_block (1 ahead, overlap),
+          mild_block (different windows), top_prospect_at_position, no_block
+
+      - name: is_blocked
+        description: Prospect blocking flag (1 = blocked by better prospect, 0 = top prospect or no competition)
+
+      - name: prospects_ahead
+        description: Number of better prospects ahead at same position (for blocked prospects)
+
+      - name: trade_urgency_score
+        description: |
+          Trade urgency score for blocked prospects (0-100 scale)
+          Composite of blocking severity, ETA overlap, FV gap, arrival timing
+          Higher score = more urgent to trade
+
+      - name: service_time
+        description: Years of MLB service time accumulated
+
+      - name: years_control_remaining
+        description: |
+          Years of team control remaining (through arbitration, pre-arb, or contracts)
+          Pre-arb (0-3 service): 6 - service_time years remaining
+          Arb-eligible (3-6 service): 6 - service_time years remaining
+          Signed contracts: end_season - 2026 + 1
+
+      - name: control_class
+        description: |
+          Team control classification
+          pre_arbitration (0-3 service): Highest value, league minimum salary
+          arbitration_eligible (3-6 service): Rising salary, still below market
+          signed_free_agent (6+, under contract): Full market salary, no surplus unless team-friendly
+          free_agent (6+, no contract): No team control
+
+      - name: control_tier
+        description: |
+          Team control tier for easy filtering
+          long_control (5+ years): Elite asset
+          medium_control (3-4 years): Strong asset
+          moderate_control (2 years): Tradeable but ticking clock
+          short_control (1 year): Rental territory
+          expiring (<1 year): Pure rental
+
+      - name: control_multiplier
+        description: |
+          Team control multiplier (multiplicative factor applied to entire valuation)
+
+          CRITICAL: Team control is THE most important trade value driver - scales entire value
+          Formula: (Baseline/Prospect + Additive Adjustments) × Control Multiplier
+
+          Multiplier tiers:
+          - Long control (6+ years): 1.6× (sustained elite value)
+          - Long control (5 years): 1.5×
+          - Medium control (4 years): 1.3×
+          - Medium control (3 years): 1.2×
+          - Moderate control (2 years): 1.1×
+          - Short control (1 year): 0.7× (rental discount, limited buyer pool)
+          - Expiring (<1 year): 0.4× (pure rental, contenders only)
+
+          Bonuses:
+          - Pre-arb: +0.1× (league minimum salary = huge surplus)
+          - Team option: +0.05× (flexibility to extend control)
+          - Player option: -0.05× (opt-out risk)
+
+          Context: This represents general market value. For specific transactions,
+          apply competitive window multipliers (win-now teams discount long control,
+          rebuilders premium on long control) from mart_team_competitive_windows.
+
+      - name: surplus_years
+        description: |
+          Surplus years (years where team gets value above salary cost)
+          Pre-arb: All years are surplus (league min salary)
+          Arb: 70% surplus (below market, but rising)
+          Signed FA: 30% surplus (team-friendly if any)
+          Free agent: 0 surplus
+
+      - name: control_tradability
+        description: |
+          Tradability assessment from team control perspective
+          elite_trade_chip: 5+ years control + pre-arb/arb
+          premium_trade_chip: 3+ years control + pre-arb/arb
+          tradeable: 2+ years remaining
+          rental: 1 year remaining (contenders only)
+          expiring_contract: <1 year (very limited market)
+
       - name: trade_value_tier
         description: |
           Overall trade value tier based on integrated surplus value
           Elite Asset (>$30M), High Value ($15-30M), Positive Value ($5-15M),
           Slight Positive ($0-5M), Slight Negative (-$10-0M), Negative Asset (<-$10M)
 
-      - name: tradability
+      - name: tradability_legacy
         description: |
-          Tradability assessment based on contract structure
-          Pre-Arb (highest value), Arbitration (high value), Long Control (valuable),
-          Expiring (rental), Bad Contract (negative surplus)
+          Legacy tradability assessment (replaced by control_tradability)
+          Kept for backwards compatibility

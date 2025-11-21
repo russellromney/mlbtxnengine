@@ -101,3 +101,265 @@ models:
               expression: ">= 0"
           - dbt_utils.expression_is_true:
               expression: "< 20000000"  # Reasonable upper bound
+
+  - name: core_baserunning
+    description: "Baserunning value using BsR and stolen bases with age adjustments"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+          - unique
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: team
+        description: "Team code"
+      - name: age
+        description: "Player age (from 2024 season)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 18"
+          - dbt_utils.expression_is_true:
+              expression: "<= 50"
+      - name: blended_bsr
+        description: "Blended BsR (70% historical + 30% projection)"
+        tests:
+          - not_null
+      - name: baserunning_war
+        description: "Baserunning value in WAR (BsR / 10)"
+        tests:
+          - not_null
+      - name: age_adjustment
+        description: "Age multiplier for speed decline (1.0, 0.90, or 0.75)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.75"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.0"
+      - name: age_adjusted_bsr_war
+        description: "Age-adjusted baserunning WAR"
+        tests:
+          - not_null
+      - name: baserunning_value_adjustment
+        description: "Dollar value adjustment (age_adjusted_bsr_war × $8M)"
+        tests:
+          - not_null
+      - name: baserunning_tier
+        description: "Baserunning tier classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite', 'above_average', 'average', 'below_average', 'poor']
+
+  - name: core_performance_history
+    description: "Track record reliability and consistency metrics"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID (not unique - two-way players have separate hitter/pitcher rows)"
+        tests:
+          - not_null
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: player_type
+        description: "Player type (hitter or pitcher)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['hitter', 'pitcher']
+      - name: seasons_played
+        description: "Number of seasons with meaningful playing time"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 1"
+      - name: sample_size
+        description: "Career PA (hitters) or IP (pitchers)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: reliability_score
+        description: "Reliability score based on sample size (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: consistency_score
+        description: "Consistency score based on WAR volatility (0-100)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 40"  # Minimum score
+          - dbt_utils.expression_is_true:
+              expression: "<= 100"
+      - name: track_record_tier
+        description: "Track record classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite_track_record', 'established', 'developing', 'limited_sample', 'unproven']
+      - name: track_record_multiplier
+        description: "Value multiplier based on track record"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.80"  # Unproven minimum
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.10"  # Elite maximum
+      - name: consistency_multiplier
+        description: "Value multiplier based on consistency"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.95"  # Very volatile minimum
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.03"  # Very consistent maximum
+
+  - name: core_arm_strength
+    description: "Arm strength value using throwing metrics for OF/C/SS positions (note: player_id not unique - players can play multiple positions)"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID (not unique - one row per position played)"
+        tests:
+          - not_null
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: primary_position
+        description: "Player's primary position (most innings)"
+        tests:
+          - not_null
+      - name: position
+        description: "Position being evaluated"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['CF', 'RF', 'LF', 'SS', '2B', '3B', 'C']
+      - name: seasons_played
+        description: "Number of seasons in sample (2022-2024)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 1"
+          - dbt_utils.expression_is_true:
+              expression: "<= 3"
+      - name: total_innings
+        description: "Total innings played in sample"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 300"  # Minimum sample threshold
+      - name: arm_value_adjustment
+        description: "Dollar value adjustment from arm strength"
+        tests:
+          - not_null
+      - name: arm_tier
+        description: "Arm strength tier classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['elite', 'above_average', 'average', 'below_average', 'poor']
+      - name: position_multiplier
+        description: "Position importance multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.5"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.1"
+      - name: sample_confidence
+        description: "Confidence adjustment based on sample size"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.7"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.0"
+      - name: position_arm_relevance
+        description: "How important arm is for this position"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['high_value', 'medium_value', 'lower_value']
+
+  - name: core_service_time
+    description: "Service time and team control years remaining"
+    columns:
+      - name: player_id
+        description: "FanGraphs player ID"
+        tests:
+          - not_null
+          - unique
+      - name: player_name
+        description: "Player name"
+        tests:
+          - not_null
+      - name: age
+        description: "Player age"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 18"
+          - dbt_utils.expression_is_true:
+              expression: "<= 50"
+      - name: service_time
+        description: "Years of MLB service time"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: years_control_remaining
+        description: "Years of team control remaining"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+          - dbt_utils.expression_is_true:
+              expression: "<= 6.0"
+      - name: service_tier
+        description: "Service time classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['rookie', 'pre_arbitration', 'arbitration', 'free_agent']
+      - name: control_tier
+        description: "Team control classification"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['no_control', 'elite_control', 'excellent_control', 'good_control', 'moderate_control', 'rental', 'expiring']
+      - name: team_control_multiplier
+        description: "Base team control multiplier"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.70"  # Free agent minimum
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.40"  # Elite control maximum
+      - name: final_control_multiplier
+        description: "Final control multiplier (includes Super Two adjustment)"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0.70"
+          - dbt_utils.expression_is_true:
+              expression: "<= 1.40"
+      - name: super_two_risk
+        description: "Flag for Super Two risk (2.0-2.5 years service, 0 or 1)"
+        tests:
+          - not_null
+      - name: cost_control_tier
+        description: "Cost control advantage tier"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['maximum', 'high', 'moderate', 'low', 'none']

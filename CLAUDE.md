@@ -6,7 +6,16 @@ this is the guide for claude to work within this project.
 4. prompt discussions with the user before moving onto implementation
 5. focus on building a framework for evaluation and modeling
 6. tell me what you need if you need more data inputs that i can manually export
-7. remember to document methodology and thinking in docs
+7. remember to document methodology and thinking in docs/
+
+## Completing tasks
+
+When you do tasks, before it is complete it needs to be tested and documented. 
+
+1. Write comprehensive tests for the new logic as well as run semantic tests to validate output
+2. Document sql models in dbt schema.yml
+3. Update docs/ with thinking and methodology
+4. Update the memory files described below. 
 
 ## Memory Bank Files in .claude-memory
 

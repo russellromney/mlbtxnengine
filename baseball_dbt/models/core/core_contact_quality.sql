@@ -9,7 +9,7 @@
 
 WITH contact_metrics AS (
     SELECT
-        playerid,
+        player_id,
         mlbamid,
         player_name,
         teamid,
@@ -193,7 +193,7 @@ final AS (
 
 SELECT
     -- Identifiers
-    playerid,
+    player_id,
     mlbamid,
     player_name,
     teamid,

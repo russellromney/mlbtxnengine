@@ -215,7 +215,37 @@ SELECT
     ) as trade_urgency_score,
 
     -- FV gap (how far behind top prospect?)
-    max_fv_at_position - fv as fv_gap_to_top
+    max_fv_at_position - fv as fv_gap_to_top,
+
+    -- Component-based prospect blocking value adjustment
+    -- Captures: playing time scarcity, development risk, trade desperation, organizational logjam
+    -- Blocked prospects lose value (uncertainty, seller desperation)
+    -- Top prospects gain value (clear path to playing time = higher certainty)
+    CASE
+        -- Severe block: -$3-5M (2+ ahead, ETA overlap)
+        -- Playing time scarcity + development risk + seller desperation
+        WHEN prospects_ahead >= 2 AND eta_overlap = 1 THEN
+            -3000000.0 - (prospects_ahead - 2) * 1000000  -- -$3M base, -$1M per additional prospect
+
+        -- Moderate block: -$2-3M (1 ahead, ETA overlap)
+        -- Competing for same job in same window
+        WHEN prospects_ahead >= 1 AND eta_overlap = 1 THEN
+            -2000000.0 - (max_fv_at_position - fv) * 50000  -- -$2M base, FV gap penalty
+
+        -- Mild block: -$1-2M (ahead but different windows)
+        -- Less urgent, but still organizational depth chart conflict
+        WHEN prospects_ahead >= 1 AND eta_overlap = 0 THEN
+            -1000000.0 - (max_fv_at_position - fv) * 30000  -- -$1M base, smaller FV gap penalty
+
+        -- Top prospect at position: +$1-2M premium
+        -- Clear path to playing time = higher certainty = higher value
+        -- Premium scales with position depth (more competition overcome = higher premium)
+        WHEN prospects_ahead = 0 AND prospects_at_position >= 2 THEN
+            1000000.0 + (prospects_at_position - 2) * 500000  -- +$1M base, +$0.5M per prospect beaten out
+
+        -- No blocking scenario: no adjustment
+        ELSE 0.0
+    END as prospect_blocking_value_component
 
 FROM blocking_scenarios
 ORDER BY
